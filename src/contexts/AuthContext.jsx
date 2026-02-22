@@ -1,5 +1,5 @@
-import { createContext, useContext, useState, useEffect } from 'react';
-import { authAPI } from '../services/api';
+import { createContext, useState, useContext, useEffect } from 'react';
+import axios from 'axios';
 
 const AuthContext = createContext(null);
 
@@ -16,31 +16,30 @@ export const AuthProvider = ({ children }) => {
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        // Check if user is logged in
         const token = localStorage.getItem('token');
-        const savedUser = localStorage.getItem('user');
+        const userData = localStorage.getItem('user');
 
-        if (token && savedUser) {
-            setUser(JSON.parse(savedUser));
+        if (token && userData) {
+            setUser(JSON.parse(userData));
+            axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
         }
+
         setLoading(false);
     }, []);
 
     const login = async (email, password) => {
         try {
-            const response = await authAPI.login({ email, password });
-            const { access_token } = response.data;
+            const response = await axios.post('http://localhost:8000/auth/login', {
+                email,
+                password,
+            });
 
-            // Decode JWT to get user info (simple base64 decode)
-            const payload = JSON.parse(atob(access_token.split('.')[1]));
-            const userData = {
-                id: payload.sub,
-                role: payload.role,
-                email: email,
-            };
+            const { access_token, user: userData } = response.data;
 
             localStorage.setItem('token', access_token);
             localStorage.setItem('user', JSON.stringify(userData));
+
+            axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
             setUser(userData);
 
             return { success: true };
@@ -54,9 +53,22 @@ export const AuthProvider = ({ children }) => {
 
     const register = async (username, email, password, role = 'STUDENT') => {
         try {
-            await authAPI.register({ username, email, password, role });
-            // Auto-login after registration
-            return await login(email, password);
+            const response = await axios.post('http://localhost:8000/auth/register', {
+                username,
+                email,
+                password,
+                role,
+            });
+
+            const { access_token, user: userData } = response.data;
+
+            localStorage.setItem('token', access_token);
+            localStorage.setItem('user', JSON.stringify(userData));
+
+            axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
+            setUser(userData);
+
+            return { success: true };
         } catch (error) {
             return {
                 success: false,
@@ -68,6 +80,7 @@ export const AuthProvider = ({ children }) => {
     const logout = () => {
         localStorage.removeItem('token');
         localStorage.removeItem('user');
+        delete axios.defaults.headers.common['Authorization'];
         setUser(null);
     };
 
@@ -75,19 +88,9 @@ export const AuthProvider = ({ children }) => {
         return user?.role === 'ADMIN';
     };
 
-    const isStudent = () => {
-        return user?.role === 'STUDENT';
-    };
-
-    const value = {
-        user,
-        loading,
-        login,
-        register,
-        logout,
-        isAdmin,
-        isStudent,
-    };
-
-    return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+    return (
+        <AuthContext.Provider value={{ user, loading, login, register, logout, isAdmin }}>
+            {children}
+        </AuthContext.Provider>
+    );
 };

@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { examRoomAPI, submissionAPI } from '../services/api';
-import { ArrowLeft, Trophy, Clock, Calendar, User } from 'lucide-react';
+import { useParams, Link } from 'react-router-dom';
+import { submissionAPI, examRoomAPI } from '../services/api';
+import ScoreDistribution from '../components/charts/ScoreDistribution';
+import { Users, Award, TrendingUp, Calendar } from 'lucide-react';
 
 const ViewSubmissions = () => {
     const { examId } = useParams();
-    const navigate = useNavigate();
     const [exam, setExam] = useState(null);
     const [submissions, setSubmissions] = useState([]);
+    const [stats, setStats] = useState(null);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -16,156 +17,166 @@ const ViewSubmissions = () => {
 
     const fetchData = async () => {
         try {
-            const [examRes, submissionsRes] = await Promise.all([
+            const [examRes, subsRes, statsRes] = await Promise.all([
                 examRoomAPI.getById(examId),
-                submissionAPI.getExamRoomSubmissions(examId),
+                submissionAPI.getByExamRoom(examId),
+                submissionAPI.getExamStats(examId),
             ]);
+
             setExam(examRes.data);
-            setSubmissions(submissionsRes.data);
+            setSubmissions(subsRes.data.filter(s => s.status === 'SUBMITTED' || s.status === 'AUTO_SUBMITTED'));
+            setStats(statsRes.data);
         } catch (error) {
-            console.error('Error fetching data:', error);
+            console.error('Error fetching submissions:', error);
         } finally {
             setLoading(false);
         }
     };
 
-    const formatDate = (dateString) => {
-        return new Date(dateString).toLocaleDateString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
+    const getScoreDistribution = () => {
+        const ranges = [
+            { range: '0-20%', count: 0 },
+            { range: '21-40%', count: 0 },
+            { range: '41-60%', count: 0 },
+            { range: '61-80%', count: 0 },
+            { range: '81-100%', count: 0 },
+        ];
+
+        submissions.forEach(sub => {
+            const score = sub.total_score || 0;
+            if (score <= 20) ranges[0].count++;
+            else if (score <= 40) ranges[1].count++;
+            else if (score <= 60) ranges[2].count++;
+            else if (score <= 80) ranges[3].count++;
+            else ranges[4].count++;
         });
-    };
 
-    const getAverageScore = () => {
-        if (submissions.length === 0) return 0;
-        const total = submissions.reduce((sum, sub) => sum + (sub.total_score || 0), 0);
-        return (total / submissions.length).toFixed(1);
-    };
-
-    const getCompletionRate = () => {
-        if (submissions.length === 0) return 0;
-        const completed = submissions.filter(s => s.status === 'SUBMITTED' || s.status === 'AUTO_SUBMITTED').length;
-        return ((completed / submissions.length) * 100).toFixed(0);
+        return ranges;
     };
 
     if (loading) {
         return (
-            <div className="loading-container">
-                <div className="spinner"></div>
-                <p>Loading submissions...</p>
+            <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+                <div className="animate-spin rounded-full h-16 w-16 border-b-4 border-indigo-600"></div>
             </div>
         );
     }
 
     return (
-        <div className="view-submissions-page">
-            <div className="container">
-                <div className="page-header fade-in">
-                    <button className="btn btn-ghost" onClick={() => navigate('/admin')}>
-                        <ArrowLeft size={20} />
-                        Back to Dashboard
-                    </button>
-                    <h1>{exam?.title}</h1>
-                    <p>View all student submissions</p>
+        <div className="min-h-screen bg-gray-50 py-8">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div className="mb-8">
+                    <Link to="/admin" className="text-indigo-600 hover:text-indigo-700 mb-2 inline-block">
+                        ← Back to Admin Dashboard
+                    </Link>
+                    <h1 className="text-3xl font-bold text-gray-900">{exam?.title}</h1>
+                    <p className="text-gray-600 mt-1">Submissions and Analytics</p>
                 </div>
 
-                <div className="submissions-stats">
-                    <div className="stat-card card">
-                        <User size={28} className="stat-icon" />
-                        <div>
-                            <div className="stat-value">{submissions.length}</div>
-                            <div className="stat-label">Total Submissions</div>
+                {/* Stats Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <p className="text-sm font-medium text-gray-600">Submissions</p>
+                                <p className="text-3xl font-bold text-gray-900 mt-2">{submissions.length}</p>
+                            </div>
+                            <div className="p-3 bg-blue-100 rounded-lg">
+                                <Users size={24} className="text-blue-600" />
+                            </div>
                         </div>
                     </div>
-                    <div className="stat-card card">
-                        <Trophy size={28} className="stat-icon" />
-                        <div>
-                            <div className="stat-value">{getAverageScore()}</div>
-                            <div className="stat-label">Average Score</div>
+
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <p className="text-sm font-medium text-gray-600">Average Score</p>
+                                <p className="text-3xl font-bold text-gray-900 mt-2">{stats?.average_score || 0}%</p>
+                            </div>
+                            <div className="p-3 bg-purple-100 rounded-lg">
+                                <TrendingUp size={24} className="text-purple-600" />
+                            </div>
                         </div>
                     </div>
-                    <div className="stat-card card">
-                        <Clock size={28} className="stat-icon" />
-                        <div>
-                            <div className="stat-value">{getCompletionRate()}%</div>
-                            <div className="stat-label">Completion Rate</div>
+
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <p className="text-sm font-medium text-gray-600">Highest Score</p>
+                                <p className="text-3xl font-bold text-gray-900 mt-2">{stats?.highest_score || 0}%</p>
+                            </div>
+                            <div className="p-3 bg-green-100 rounded-lg">
+                                <Award size={24} className="text-green-600" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                        <div className="flex items-center justify-between">
+                            <div>
+                                <p className="text-sm font-medium text-gray-600">Lowest Score</p>
+                                <p className="text-3xl font-bold text-gray-900 mt-2">{stats?.lowest_score || 0}%</p>
+                            </div>
+                            <div className="p-3 bg-orange-100 rounded-lg">
+                                <Award size={24} className="text-orange-600" />
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <div className="submissions-section">
-                    <h2>Submissions</h2>
+                {/* Score Distribution */}
+                {submissions.length > 0 && (
+                    <div className="mb-8">
+                        <ScoreDistribution data={getScoreDistribution()} title="Score Distribution" />
+                    </div>
+                )}
 
-                    {submissions.length === 0 ? (
-                        <div className="empty-state card">
-                            <User size={48} />
-                            <h3>No Submissions Yet</h3>
-                            <p>Students haven't taken this exam yet</p>
-                        </div>
-                    ) : (
-                        <div className="submissions-table card">
-                            <table>
-                                <thead>
+                {/* Submissions Table */}
+                <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                    <div className="px-6 py-4 bg-gray-50 border-b border-gray-200">
+                        <h2 className="text-xl font-bold text-gray-900">All Submissions</h2>
+                    </div>
+
+                    {submissions.length > 0 ? (
+                        <div className="overflow-x-auto">
+                            <table className="w-full">
+                                <thead className="bg-gray-50 border-b border-gray-200">
                                     <tr>
-                                        <th>Student ID</th>
-                                        <th>Started At</th>
-                                        <th>Submitted At</th>
-                                        <th>Time Taken</th>
-                                        <th>Score</th>
-                                        <th>Status</th>
+                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Student</th>
+                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Submitted</th>
+                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Score</th>
+                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Time Taken</th>
                                     </tr>
                                 </thead>
-                                <tbody>
-                                    {submissions.map((submission) => (
-                                        <tr key={submission.id}>
-                                            <td>#{submission.id}</td>
-                                            <td>
-                                                <div className="table-cell-with-icon">
-                                                    <Calendar size={14} />
-                                                    {formatDate(submission.started_at)}
+                                <tbody className="divide-y divide-gray-200">
+                                    {submissions.map((sub) => (
+                                        <tr key={sub.id} className="hover:bg-gray-50">
+                                            <td className="px-6 py-4">
+                                                <p className="font-medium text-gray-900">{sub.student_name || 'Unknown'}</p>
+                                            </td>
+                                            <td className="px-6 py-4">
+                                                <div className="flex items-center gap-2 text-sm text-gray-600">
+                                                    <Calendar size={16} />
+                                                    {new Date(sub.submitted_at).toLocaleString()}
                                                 </div>
                                             </td>
-                                            <td>
-                                                {submission.submitted_at ? (
-                                                    <div className="table-cell-with-icon">
-                                                        <Calendar size={14} />
-                                                        {formatDate(submission.submitted_at)}
-                                                    </div>
-                                                ) : (
-                                                    <span className="text-muted">-</span>
-                                                )}
-                                            </td>
-                                            <td>
-                                                {submission.time_taken_seconds ? (
-                                                    <div className="table-cell-with-icon">
-                                                        <Clock size={14} />
-                                                        {Math.floor(submission.time_taken_seconds / 60)} min
-                                                    </div>
-                                                ) : (
-                                                    <span className="text-muted">-</span>
-                                                )}
-                                            </td>
-                                            <td>
-                                                <div className="score-badge">
-                                                    <Trophy size={14} />
-                                                    {submission.total_score || 0}
-                                                </div>
-                                            </td>
-                                            <td>
-                                                <span className={`badge ${submission.status === 'SUBMITTED' ? 'badge-success' :
-                                                        submission.status === 'AUTO_SUBMITTED' ? 'badge-warning' :
-                                                            'badge-primary'
-                                                    }`}>
-                                                    {submission.status}
+                                            <td className="px-6 py-4">
+                                                <span className="text-2xl font-bold text-indigo-600">
+                                                    {Math.round((sub.total_score / sub.total_marks) * 100)}%
                                                 </span>
+                                            </td>
+                                            <td className="px-6 py-4 text-gray-600">
+                                                {Math.floor((sub.time_taken_seconds || 0) / 60)} mins
                                             </td>
                                         </tr>
                                     ))}
                                 </tbody>
                             </table>
+                        </div>
+                    ) : (
+                        <div className="text-center py-12">
+                            <Users size={48} className="mx-auto text-gray-400 mb-4" />
+                            <p className="text-gray-600">No submissions yet</p>
                         </div>
                     )}
                 </div>

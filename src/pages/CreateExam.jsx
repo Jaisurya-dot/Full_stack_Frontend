@@ -1,378 +1,281 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { examRoomAPI, questionAPI } from '../services/api';
-import { Plus, Trash2, Save, AlertCircle } from 'lucide-react';
+import { Plus, Trash2, Save } from 'lucide-react';
 
 const CreateExam = () => {
     const navigate = useNavigate();
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState('');
-
-    const [examData, setExamData] = useState({
+    const [exam, setExam] = useState({
         title: '',
         description: '',
-        duration_minutes: 60,
         start_time: '',
         end_time: '',
+        duration_minutes: 60,
     });
+    const [questions, setQuestions] = useState([]);
+    const [loading, setLoading] = useState(false);
 
-    const [questions, setQuestions] = useState([
-        {
+    const addQuestion = () => {
+        setQuestions([...questions, {
             question_text: '',
             marks: 1,
-            order_index: 0,
+            order_index: questions.length,
             options: [
                 { option_text: '', is_correct: false },
                 { option_text: '', is_correct: false },
-            ],
-        },
-    ]);
-
-    const handleExamChange = (e) => {
-        setExamData({
-            ...examData,
-            [e.target.name]: e.target.value,
-        });
+            ]
+        }]);
     };
 
-    const handleQuestionChange = (index, field, value) => {
-        const newQuestions = [...questions];
-        newQuestions[index][field] = value;
-        setQuestions(newQuestions);
+    const removeQuestion = (idx) => {
+        setQuestions(questions.filter((_, i) => i !== idx));
     };
 
-    const handleOptionChange = (qIndex, oIndex, field, value) => {
-        const newQuestions = [...questions];
+    const updateQuestion = (idx, field, value) => {
+        const updated = [...questions];
+        updated[idx][field] = value;
+        setQuestions(updated);
+    };
 
+    const addOption = (qIdx) => {
+        const updated = [...questions];
+        updated[qIdx].options.push({ option_text: '', is_correct: false });
+        setQuestions(updated);
+    };
+
+    const removeOption = (qIdx, oIdx) => {
+        const updated = [...questions];
+        updated[qIdx].options = updated[qIdx].options.filter((_, i) => i !== oIdx);
+        setQuestions(updated);
+    };
+
+    const updateOption = (qIdx, oIdx, field, value) => {
+        const updated = [...questions];
         if (field === 'is_correct' && value) {
-            // Uncheck other options
-            newQuestions[qIndex].options.forEach((opt, i) => {
-                opt.is_correct = i === oIndex;
+            updated[qIdx].options.forEach((opt, i) => {
+                opt.is_correct = i === oIdx;
             });
         } else {
-            newQuestions[qIndex].options[oIndex][field] = value;
+            updated[qIdx].options[oIdx][field] = value;
         }
-
-        setQuestions(newQuestions);
-    };
-
-    const addQuestion = () => {
-        setQuestions([
-            ...questions,
-            {
-                question_text: '',
-                marks: 1,
-                order_index: questions.length,
-                options: [
-                    { option_text: '', is_correct: false },
-                    { option_text: '', is_correct: false },
-                ],
-            },
-        ]);
-    };
-
-    const removeQuestion = (index) => {
-        if (questions.length === 1) {
-            alert('You must have at least one question');
-            return;
-        }
-        setQuestions(questions.filter((_, i) => i !== index));
-    };
-
-    const addOption = (qIndex) => {
-        const newQuestions = [...questions];
-        if (newQuestions[qIndex].options.length >= 6) {
-            alert('Maximum 6 options allowed');
-            return;
-        }
-        newQuestions[qIndex].options.push({ option_text: '', is_correct: false });
-        setQuestions(newQuestions);
-    };
-
-    const removeOption = (qIndex, oIndex) => {
-        const newQuestions = [...questions];
-        if (newQuestions[qIndex].options.length <= 2) {
-            alert('Minimum 2 options required');
-            return;
-        }
-        newQuestions[qIndex].options.splice(oIndex, 1);
-        setQuestions(newQuestions);
-    };
-
-    const validateForm = () => {
-        if (!examData.title || !examData.description) {
-            setError('Please fill in all exam details');
-            return false;
-        }
-
-        if (!examData.start_time || !examData.end_time) {
-            setError('Please set exam start and end times');
-            return false;
-        }
-
-        if (new Date(examData.end_time) <= new Date(examData.start_time)) {
-            setError('End time must be after start time');
-            return false;
-        }
-
-        for (let i = 0; i < questions.length; i++) {
-            const q = questions[i];
-            if (!q.question_text) {
-                setError(`Question ${i + 1} is empty`);
-                return false;
-            }
-
-            const hasCorrect = q.options.some((opt) => opt.is_correct);
-            if (!hasCorrect) {
-                setError(`Question ${i + 1} must have at least one correct answer`);
-                return false;
-            }
-
-            for (let j = 0; j < q.options.length; j++) {
-                if (!q.options[j].option_text) {
-                    setError(`Question ${i + 1}, Option ${j + 1} is empty`);
-                    return false;
-                }
-            }
-        }
-
-        return true;
+        setQuestions(updated);
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        setError('');
 
-        if (!validateForm()) {
+        if (questions.length === 0) {
+            alert('Please add at least one question');
             return;
         }
 
+        for (let i = 0; i < questions.length; i++) {
+            const q = questions[i];
+            if (!q.question_text.trim()) {
+                alert(`Question ${i + 1} text is required`);
+                return;
+            }
+            if (q.options.length < 2) {
+                alert(`Question ${i + 1} must have at least 2 options`);
+                return;
+            }
+            if (!q.options.some(o => o.is_correct)) {
+                alert(`Question ${i + 1} must have a correct answer`);
+                return;
+            }
+        }
+
         setLoading(true);
-
         try {
-            // Calculate total marks from all questions
-            const total_marks = questions.reduce((sum, q) => sum + (q.marks || 0), 0);
+            const examRes = await examRoomAPI.create(exam);
+            const examId = examRes.data.id;
 
-            // Create exam room with total_marks
-            const examPayload = {
-                ...examData,
-                total_marks,
-                is_published: false,
-            };
-
-            const examResponse = await examRoomAPI.create(examPayload);
-            const examId = examResponse.data.id;
-
-            // Create questions
             for (const question of questions) {
-                await questionAPI.create(examId, question);
+                await questionAPI.create({
+                    exam_room_id: examId,
+                    ...question
+                });
             }
 
             alert('Exam created successfully!');
             navigate('/admin');
         } catch (error) {
             console.error('Error creating exam:', error);
-            const errorMessage = error.response?.data?.detail
-                ? (Array.isArray(error.response.data.detail)
-                    ? error.response.data.detail.map(e => e.msg).join(', ')
-                    : error.response.data.detail)
-                : 'Failed to create exam';
-            setError(errorMessage);
+            alert('Error creating exam. Please try again.');
         } finally {
             setLoading(false);
         }
     };
 
     return (
-        <div className="create-exam-page">
-            <div className="container">
-                <div className="page-header fade-in">
-                    <h1>Create New Exam</h1>
-                    <p>Fill in the details below to create a new exam</p>
-                </div>
+        <div className="min-h-screen bg-gray-50 py-8">
+            <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+                <h1 className="text-3xl font-bold text-gray-900 mb-8">Create New Exam</h1>
 
-                {error && (
-                    <div className="alert alert-error fade-in">
-                        <AlertCircle size={18} />
-                        <span>{error}</span>
-                    </div>
-                )}
-
-                <form onSubmit={handleSubmit} className="create-exam-form">
-                    <div className="exam-details-section card">
-                        <h2>Exam Details</h2>
-
-                        <div className="input-group">
-                            <label htmlFor="title">Exam Title *</label>
-                            <input
-                                id="title"
-                                name="title"
-                                type="text"
-                                className="input"
-                                placeholder="e.g., Mathematics Final Exam"
-                                value={examData.title}
-                                onChange={handleExamChange}
-                                required
-                            />
-                        </div>
-
-                        <div className="input-group">
-                            <label htmlFor="description">Description *</label>
-                            <textarea
-                                id="description"
-                                name="description"
-                                className="input"
-                                rows="3"
-                                placeholder="Describe what this exam covers..."
-                                value={examData.description}
-                                onChange={handleExamChange}
-                                required
-                            />
-                        </div>
-
-                        <div className="form-row">
-                            <div className="input-group">
-                                <label htmlFor="duration_minutes">Duration (minutes) *</label>
+                <form onSubmit={handleSubmit} className="space-y-6">
+                    {/* Exam Details */}
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                        <h2 className="text-xl font-bold text-gray-900 mb-4">Exam Details</h2>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="md:col-span-2">
+                                <label className="block text-sm font-medium text-gray-700 mb-2">Title</label>
                                 <input
-                                    id="duration_minutes"
-                                    name="duration_minutes"
+                                    type="text"
+                                    value={exam.title}
+                                    onChange={(e) => setExam({ ...exam, title: e.target.value })}
+                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                    required
+                                />
+                            </div>
+                            <div className="md:col-span-2">
+                                <label className="block text-sm font-medium text-gray-700 mb-2">Description</label>
+                                <textarea
+                                    value={exam.description}
+                                    onChange={(e) => setExam({ ...exam, description: e.target.value })}
+                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                    rows="3"
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-2">Start Time</label>
+                                <input
+                                    type="datetime-local"
+                                    value={exam.start_time}
+                                    onChange={(e) => setExam({ ...exam, start_time: e.target.value })}
+                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-2">End Time</label>
+                                <input
+                                    type="datetime-local"
+                                    value={exam.end_time}
+                                    onChange={(e) => setExam({ ...exam, end_time: e.target.value })}
+                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                    required
+                                />
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-2">Duration (minutes)</label>
+                                <input
                                     type="number"
-                                    className="input"
+                                    value={exam.duration_minutes}
+                                    onChange={(e) => setExam({ ...exam, duration_minutes: parseInt(e.target.value) })}
+                                    className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                    required
                                     min="1"
-                                    value={examData.duration_minutes}
-                                    onChange={handleExamChange}
-                                    required
-                                />
-                            </div>
-
-                            <div className="input-group">
-                                <label htmlFor="start_time">Start Time *</label>
-                                <input
-                                    id="start_time"
-                                    name="start_time"
-                                    type="datetime-local"
-                                    className="input"
-                                    value={examData.start_time}
-                                    onChange={handleExamChange}
-                                    required
-                                />
-                            </div>
-
-                            <div className="input-group">
-                                <label htmlFor="end_time">End Time *</label>
-                                <input
-                                    id="end_time"
-                                    name="end_time"
-                                    type="datetime-local"
-                                    className="input"
-                                    value={examData.end_time}
-                                    onChange={handleExamChange}
-                                    required
                                 />
                             </div>
                         </div>
                     </div>
 
-                    <div className="questions-section">
-                        <div className="section-header">
-                            <h2>Questions</h2>
-                            <button type="button" className="btn btn-secondary" onClick={addQuestion}>
-                                <Plus size={18} />
-                                Add Question
-                            </button>
-                        </div>
-
-                        {questions.map((question, qIndex) => (
-                            <div key={qIndex} className="question-builder card">
-                                <div className="question-header">
-                                    <h3>Question {qIndex + 1}</h3>
+                    {/* Questions */}
+                    <div className="space-y-4">
+                        {questions.map((q, qIdx) => (
+                            <div key={qIdx} className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+                                <div className="flex items-center justify-between mb-4">
+                                    <h3 className="text-lg font-bold text-gray-900">Question {qIdx + 1}</h3>
                                     <button
                                         type="button"
-                                        className="btn btn-danger btn-sm"
-                                        onClick={() => removeQuestion(qIndex)}
+                                        onClick={() => removeQuestion(qIdx)}
+                                        className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                                     >
-                                        <Trash2 size={16} />
+                                        <Trash2 size={20} />
                                     </button>
                                 </div>
 
-                                <div className="input-group">
-                                    <label>Question Text *</label>
-                                    <textarea
-                                        className="input"
-                                        rows="2"
-                                        placeholder="Enter your question..."
-                                        value={question.question_text}
-                                        onChange={(e) => handleQuestionChange(qIndex, 'question_text', e.target.value)}
-                                        required
-                                    />
-                                </div>
-
-                                <div className="input-group">
-                                    <label>Marks</label>
-                                    <input
-                                        type="number"
-                                        className="input"
-                                        min="1"
-                                        value={question.marks}
-                                        onChange={(e) => handleQuestionChange(qIndex, 'marks', parseInt(e.target.value))}
-                                        required
-                                    />
-                                </div>
-
-                                <div className="options-section">
-                                    <div className="options-header">
-                                        <label>Options *</label>
-                                        <button
-                                            type="button"
-                                            className="btn btn-ghost btn-sm"
-                                            onClick={() => addOption(qIndex)}
-                                        >
-                                            <Plus size={14} />
-                                            Add Option
-                                        </button>
+                                <div className="space-y-4">
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2">Question Text</label>
+                                        <textarea
+                                            value={q.question_text}
+                                            onChange={(e) => updateQuestion(qIdx, 'question_text', e.target.value)}
+                                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                            rows="2"
+                                            required
+                                        />
                                     </div>
 
-                                    {question.options.map((option, oIndex) => (
-                                        <div key={oIndex} className="option-builder">
-                                            <input
-                                                type="radio"
-                                                name={`correct-${qIndex}`}
-                                                checked={option.is_correct}
-                                                onChange={(e) => handleOptionChange(qIndex, oIndex, 'is_correct', e.target.checked)}
-                                            />
-                                            <input
-                                                type="text"
-                                                className="input"
-                                                placeholder={`Option ${oIndex + 1}`}
-                                                value={option.option_text}
-                                                onChange={(e) => handleOptionChange(qIndex, oIndex, 'option_text', e.target.value)}
-                                                required
-                                            />
-                                            <button
-                                                type="button"
-                                                className="btn btn-ghost btn-sm"
-                                                onClick={() => removeOption(qIndex, oIndex)}
-                                            >
-                                                <Trash2 size={14} />
-                                            </button>
+                                    <div className="w-32">
+                                        <label className="block text-sm font-medium text-gray-700 mb-2">Marks</label>
+                                        <input
+                                            type="number"
+                                            value={q.marks}
+                                            onChange={(e) => updateQuestion(qIdx, 'marks', parseInt(e.target.value))}
+                                            className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                            min="1"
+                                            required
+                                        />
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700 mb-2">Options</label>
+                                        <div className="space-y-2">
+                                            {q.options.map((opt, oIdx) => (
+                                                <div key={oIdx} className="flex items-center gap-2">
+                                                    <input
+                                                        type="radio"
+                                                        checked={opt.is_correct}
+                                                        onChange={() => updateOption(qIdx, oIdx, 'is_correct', true)}
+                                                        className="w-5 h-5 text-indigo-600 focus:ring-indigo-500"
+                                                    />
+                                                    <input
+                                                        type="text"
+                                                        value={opt.option_text}
+                                                        onChange={(e) => updateOption(qIdx, oIdx, 'option_text', e.target.value)}
+                                                        className="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                                                        placeholder="Option text"
+                                                        required
+                                                    />
+                                                    {q.options.length > 2 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => removeOption(qIdx, oIdx)}
+                                                            className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                                                        >
+                                                            <Trash2 size={16} />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            ))}
                                         </div>
-                                    ))}
-                                    <p className="helper-text">Select the radio button for the correct answer</p>
+                                        <button
+                                            type="button"
+                                            onClick={() => addOption(qIdx)}
+                                            className="mt-2 px-4 py-2 text-sm bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition-colors"
+                                        >
+                                            + Add Option
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
                         ))}
                     </div>
 
-                    <div className="form-actions">
+                    <button
+                        type="button"
+                        onClick={addQuestion}
+                        className="w-full px-4 py-3 bg-gray-100 text-gray-700 font-medium rounded-lg hover:bg-gray-200 transition-colors flex items-center justify-center gap-2"
+                    >
+                        <Plus size={20} />
+                        Add Question
+                    </button>
+
+                    <div className="flex gap-4">
                         <button
                             type="button"
-                            className="btn btn-ghost"
                             onClick={() => navigate('/admin')}
+                            className="flex-1 px-6 py-3 bg-gray-200 text-gray-700 font-semibold rounded-lg hover:bg-gray-300 transition-colors"
                         >
                             Cancel
                         </button>
-                        <button type="submit" className="btn btn-primary" disabled={loading}>
-                            <Save size={18} />
+                        <button
+                            type="submit"
+                            disabled={loading}
+                            className="flex-1 inline-flex items-center justify-center gap-2 px-6 py-3 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            <Save size={20} />
                             {loading ? 'Creating...' : 'Create Exam'}
                         </button>
                     </div>
